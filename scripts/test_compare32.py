@@ -47,4 +47,26 @@ class Comparison(unittest.TestCase):
         self.assertTrue(keyword("Привет, Алиса!"))
         self.assertFalse(keyword("у Алисы"))
 
+    def test_wrong_output_comparison(self):
+        self.doc["samples"]["p01"]["output_diffs"]=0
+        with self.assertRaises(ValueError):self.verify()
+
+    def test_guest_provenance(self):
+        self.doc["samples"]["n01"]["arm_scores"]["14"]="0"*64
+        with self.assertRaises(ValueError):self.verify()
+
+    def test_early_rust_event(self):
+        self.doc["samples"]["p02"]["original_events"]["70"]=[800]
+        with self.assertRaises(ValueError):self.verify()
+
+    def test_no_qemu_after_failed_audit(self):
+        guest=self.doc["sherpa"]["guest"]
+        guest["audits"]["14"]["c_api"]["exit"]=1
+        guest["events"]["14"]={}
+        with self.assertRaises(ValueError):self.verify()
+
+    def test_final_only_cannot_be_live_event(self):
+        self.doc["sherpa"]["samples"]["n01"]["first_partial"]=160
+        with self.assertRaises(ValueError):self.verify()
+
 if __name__=="__main__":unittest.main()

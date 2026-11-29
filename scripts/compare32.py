@@ -85,6 +85,17 @@ def measured(item,pcm,baseline_row):
     check(scores==f["score"],"integer Rust vs Skat scores")
     rs=o["score"]
     check(len(rs)==len(scores) and all(type(v) is int and 0<=v<=255 for v in rs),"real UINT8")
+    # speech31.measure audited this guest executable and library on both OTAs.
+    # Replay the *actual* Rust input bytes, including discrepancies with the Skat quantizer.
+    arm_scores={}
+    for ota in ("14","15"):
+        root=p.ref.work/"ota"/("capsule"+ota)/"rootfs"
+        p.audit(p.ref.lib,root)
+        p.audit((p.P/"replay").resolve(),root)
+        guest=p.command(["qemu-aarch64","-cpu","cortex-a35","-L",root,"-U","LD_PRELOAD","-U","LD_AUDIT",
+                         "-E","LD_LIBRARY_PATH="+str(p.ref.art),p.P/"replay",p.ref.work/"model"],b"".join(rb)).stdout
+        check(guest==bytes(rs),"ARM replay does not reproduce Rust host scores")
+        arm_scores[ota]=s.sha(guest)
     sums=[sum(rs[max(0,i-9):i+1]) for i in range(len(rs))]
     check(all(abs(v-total/2560)<1e-7 for v,total in zip(o["window"],sums[9:],strict=True)),"Rust windows")
     differences=[(3*i+j//40,j%40,raw[3*i+j//40][j%40],a,b)
@@ -106,6 +117,17 @@ def measured(item,pcm,baseline_row):
             region.append([max(rs[i] for i in indices),max(sums[i] for i in indices),
                            max(scores[i] for i in indices)])
         state=causal(rb,rs,max(0,(a-800)//480))
+        pre=D/"preroll.pcm"
+        pre.write_bytes(bytes(32000)+pcm)
+        pe,pt=rust("observed",config(.9),[pre])
+        state.update(preroll_peak=max(pt["score"]),preroll_hits=pe.count(b"hit "),
+                     preroll_sha=s.sha(bytes(pt["score"])))
+    resource_usage={}
+    for backend,args in (("rust",[D/"original",config(.9),LIB,path]),("skat",[D/"skat","work/model","-","160",s.PRIVATE/(item["id"]+".wav")])):
+        timed=p.command(["/usr/bin/time","-f","usage %M %U %S %e",*args])
+        match=re.search(rb"(?m)^usage (\d+) ([.\d]+) ([.\d]+) ([.\d]+)$",timed.stderr)
+        check(match,"resource metrics")
+        resource_usage[backend]=[int(match[1]),*map(float,match.groups()[1:])]
     seq=D/"continuous.pcm"
     seq.write_bytes(pcm+pcm)
     _,cont=rust("observed",config(.9),[seq])
@@ -115,7 +137,8 @@ def measured(item,pcm,baseline_row):
                 input_diffs=len(differences),first_positions=differences[:8],differing_bins=sorted({d[2] for d in differences}),
                 output_diffs=sum(a!=b for a,b in zip(rs,scores)),peak=[max(rs),max(scores)],
                 peak_sum=[max(sums),prod["peak_sum"]],last_nonzero=[max((i for i,v in enumerate(q) if v),default=-1) for q in (rs,scores)],
-                continuous_invokes=len(cont["score"]),continuous_sha=s.sha(bytes(cont["score"])),
+                continuous_invokes=len(cont["score"]),continuous_sha=s.sha(bytes(cont["score"])),arm_scores=arm_scores,
+                process_usage=resource_usage,first_output_diff=next((i for i,(a,b) in enumerate(zip(rs,scores)) if a!=b),None),
                 original_events=threshold,skat_events=prod["events"],regions=region,state=state)
 
 def verify(data,digest,commit):
@@ -130,8 +153,13 @@ def verify(data,digest,commit):
           doc["model"]==p.previous.MODEL and doc["rust_source"]=="cf7006dccd3db4e04b85ff87cf38e15ab3ea329e","provenance")
     check(set(doc["samples"])==set(s.RECORDINGS),"sample allowlist")
     for name,row in doc["samples"].items():
-        check(set(row)==set("samples pcm_sha frames invokes tail_samples raw_sha inputs outputs input_diffs first_positions differing_bins output_diffs peak peak_sum last_nonzero continuous_invokes continuous_sha original_events skat_events regions state".split()),"sample schema")
+        check(set(row)==set("samples pcm_sha frames invokes tail_samples raw_sha inputs outputs input_diffs first_positions differing_bins output_diffs peak peak_sum last_nonzero continuous_invokes continuous_sha original_events skat_events regions state arm_scores process_usage first_output_diff".split()),"sample schema")
         check(row["invokes"]==row["frames"]//3 and row["frames"]==row["samples"]//160-2,"frame accounting")
+        check(row["arm_scores"]==dict.fromkeys(("14","15"),row["outputs"][0]),"ARM score parity")
+        check(set(row["original_events"])=={"60","70","80","90"} and all(
+            5120<=t<=row["samples"] and (t-800)%480==0
+            for hits in row["original_events"].values() for t in hits),"event clock")
+        check((row["outputs"][0]==row["outputs"][1])==(row["output_diffs"]==0),"output provenance")
     # Only digest strings or explicitly declared labels are permitted outside the public ASR hypothesis fields.
     def safe(obj):
         if isinstance(obj,str):

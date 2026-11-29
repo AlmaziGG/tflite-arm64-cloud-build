@@ -59,12 +59,30 @@ def experiment():
         results[name]=dict(startup_ms=startup,wall_s=wall,cpu_s=float(user)+float(kernel),rss_kib=int(rss),pss_kib=pss,
                            p50_ms=timing[(len(timing)-1)//2],p95_ms=timing[math.ceil(len(timing)*.95)-1],
                            partial=changes,final=final,first_partial=first,final_match=keyword(final))
-    return dict(model_sha=PIN,sdk_sha=SDK_PIN,model_bytes=sum((directory/n).stat().st_size for n in
+    from phase32.guest import evaluate
+    guest=evaluate(directory,s.RECORDINGS)
+    return dict(guest=guest,model_sha=PIN,sdk_sha=SDK_PIN,model_bytes=sum((directory/n).stat().st_size for n in
                 ("encoder.int8.onnx","decoder.onnx","joiner.int8.onnx","tokens.txt")),
                 lib_bytes=sum(p.stat().st_size for p in lib.glob("*.so*") if not p.is_symlink()),samples=results)
 
 def validate(doc):
-    check(set(doc)=={"model_sha","sdk_sha","model_bytes","lib_bytes","samples"} and doc["model_sha"]==PIN and
+    from phase32.guest import PIN as arm_pin
+    guest=doc["guest"]
+    check(set(guest)=={"sdk","audits","events"} and guest["sdk"]==arm_pin and set(guest["audits"])=={"14","15"},"ARM SDK")
+    for row in guest["audits"].values():
+        check(set(row) in ({"c_api","onnxruntime"},{"c_api","onnxruntime","client"}),"ABI coverage")
+        for entry in row.values():
+            check(set(entry)=={"exit","missing","missing_provider"} and type(entry["exit"]) is int and
+                  all(re.fullmatch(r"(?:GLIBCXX|GLIBC|CXXABI)_[0-9.]+",x) for x in entry["missing"]) and
+                  all(re.fullmatch(r"[\w.+-]+",x) for x in entry["missing_provider"]),"ABI evidence")
+    allowed=all("client" in row and all(x["exit"]==0 for x in row.values()) for row in guest["audits"].values())
+    check(set(guest["events"])==({"14","15"} if allowed else set()),"ARM gate")
+    for row in guest["events"].values():
+        check(set(row)==set(s.RECORDINGS),"guest samples")
+        for v in row.values():
+            check(set(v)=={"exit","first"} and type(v["exit"]) is int and
+                  (v["first"] is None or type(v["first"]) is int),"guest result")
+    check(set(doc)=={"guest","model_sha","sdk_sha","model_bytes","lib_bytes","samples"} and doc["model_sha"]==PIN and
           doc["sdk_sha"]==SDK_PIN and set(doc["samples"])==set(s.RECORDINGS),"STT scope")
     for v in doc["samples"].values():
         check(set(v)==set("startup_ms wall_s cpu_s rss_kib pss_kib p50_ms p95_ms partial final first_partial final_match".split()),"STT schema")

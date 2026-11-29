@@ -72,7 +72,17 @@ jobs:
           python3 scripts/test_compare32.py
       - name: Discard private media and traces
         if: always()
-        run: rm -rf -- work/phase31-private work/p3/trace.private work/p32
+        run: |
+          rm -rf -- work/phase31-private work/p3 work/p32 work/model work/model.json work/ota artifacts public31
+          test ! -e work/phase31-private && test ! -e work/p32 && test ! -e work/ota
+      - name: Record failed diagnostic run
+        if: failure()
+        run: printf 'Diagnostic run %s at %s failed. See step conclusions.\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" > failure-summary.txt
+      - if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: phase32-failure
+          path: failure-summary.txt
       - id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
