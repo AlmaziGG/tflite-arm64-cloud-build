@@ -104,7 +104,7 @@ def queue_state(due,sent,ack):
 
 
 def run(lib,model,exe,pcm,bounds,repeats=1,paced=False,slow=0,guard=0,roll=20,endpoint=1,
-        cap=None,expected=None,keep_events=False,split=False):
+        cap=None,expected=None,keep_events=False,split=False,listener=None):
     view=memoryview(pcm)
     total=len(view)//2*repeats
     check(len(view)>0 and len(view)%2==0 and total<=RATE*4000,"PCM extent")
@@ -158,6 +158,8 @@ def run(lib,model,exe,pcm,bounds,repeats=1,paced=False,slow=0,guard=0,roll=20,en
             check(epoch is not None,"event before READY")
             rec=(t-epoch)/1e6
             found[int(p)].append([int(c),int(e),rec])
+            if listener is not None and int(p)==1:
+                listener.event(int(i),int(c),int(e))
             if exe.name=="observed":numeric["delivery"].append(rec-float(emitted))
     def monitor():
         while not stop.is_set():
@@ -204,6 +206,8 @@ def run(lib,model,exe,pcm,bounds,repeats=1,paced=False,slow=0,guard=0,roll=20,en
                     blocked+=1;select.select([],[fd],[],.005);continue
                 except BrokenPipeError:
                     why="child-exit";break
+                if listener is not None:
+                    listener.feed(written//2,view[offset:offset+size])
                 written+=size;offset=(offset+size)%len(view)
                 if written==end*2:
                     produced=end
@@ -213,6 +217,7 @@ def run(lib,model,exe,pcm,bounds,repeats=1,paced=False,slow=0,guard=0,roll=20,en
                         if len(early_window)<250:early_window.append(lag/16)
                         buf=array.array("i",[0]);fcntl.ioctl(fd,termios.FIONREAD,buf,True)
                         pipe_peak=max(pipe_peak,buf[0])
+            if listener is not None:listener.eof()
             proc.stdin.close()
             if why=="complete" and not errors:proc.wait(timeout=30)
         if errors:raise RuntimeError(errors[0])

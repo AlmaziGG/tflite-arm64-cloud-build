@@ -30,7 +30,11 @@ class Contract(unittest.TestCase):
 
     def test_pins_and_provider(self):
         with self.assertRaises(ValueError):references.evidence.u.s.pinned(b"unrelated","0"*64)
-        with self.assertRaises(ValueError):stream.providers(os.getpid(),Path.cwd(),{})
+        with tempfile.TemporaryDirectory() as directory:
+            lib=Path(directory)
+            (lib/"libonnxruntime.so").write_bytes(b"unexpected provider")
+            with self.assertRaisesRegex(ValueError,"loaded provider mismatch"):
+                stream.providers(os.getpid(),lib,{"libonnxruntime.so":["0"*64]})
 
     def test_queue(self):
         self.assertEqual(stream.queue_state(320,320,0),320)

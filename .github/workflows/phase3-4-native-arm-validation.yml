@@ -104,3 +104,29 @@ jobs:
           retention-days: 7
       - if: always()
         run: rm -rf -- work public public31 public32 artifacts
+  live_consumer:
+    if: ${{ startsWith(github.event.head_commit.message, '[p34-regression]') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/p34/references.py work/p34/refs
+      - run: |
+          python3 scripts/p34/platform_info.py
+          bash scripts/p34/prepare_arm.sh
+          python3 scripts/p34/live.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ !cancelled() && hashFiles('live-handoff.json') != '' }}
+        with:
+          name: phase34-live-handoff
+          path: |
+            live-handoff.json
+            platform.json
+          if-no-files-found: error
+          retention-days: 7
+      - if: always()
+        run: rm -rf -- work artifacts
