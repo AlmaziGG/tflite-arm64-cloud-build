@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 from unittest.mock import patch
 import references
@@ -13,15 +14,30 @@ WORK = Path("work/p34").resolve()
 UNMODIFIED_RUN = subprocess.run
 
 
+def wrap_build_tools():
+    # Linux can exec these native shell launchers from qemu-user without binfmt,
+    # chroot or privileged mounts. Keep every original compiler ELF byte-for-byte.
+    targets=set()
+    for folder in ("bin", "libexec", phase2b.TRIPLE+"/bin"):
+        for item in (phase2b.SDK/folder).rglob("*"):
+            if not item.is_file() or not os.access(item,os.X_OK):continue
+            with item.open("rb") as fp:header=fp.read(20)
+            if header[:6]==b"\x7fELF\x02\x01" and int.from_bytes(header[18:20],"little")==62:
+                targets.add(item.resolve())
+    u.check(targets,"no x86 build tools")
+    for target in sorted(targets):
+        original=target.with_name(target.name+".p34-host")
+        target.rename(original)
+        target.write_text('#!/bin/sh\nexec /usr/bin/qemu-x86_64 -L '+shlex.quote(str(WORK/"build-host"))+
+                          ' -0 "$0" '+shlex.quote(str(original))+' "$@"\n')
+        target.chmod(0o755)
+
+
 def build_command(argv, **kw):
     path = Path(argv[0]).absolute()
-    compiler = path.is_relative_to(phase2b.SDK)
     ffmpeg = path == (u.s.PRIVATE/"ffmpeg").absolute()
-    if compiler or ffmpeg:
-        prefix = ["proot","-q","/usr/bin/qemu-x86_64","-r",str(WORK/"build-host"),
-                  "-b",str(u.ROOT),"-b","/dev","-b","/proc","-b","/tmp","-w",str(Path.cwd())]
-        argv = [*prefix,path,*argv[1:]]
-        kw["env"]=dict(kw.get("env",os.environ),PROOT_NO_SECCOMP="1")
+    if ffmpeg:
+        argv = ["/usr/bin/qemu-x86_64","-L",str(WORK/"build-host"),path,*argv[1:]]
     return UNMODIFIED_RUN(argv,**kw)
 
 
@@ -38,6 +54,7 @@ def instrument(source):
 
 
 def build():
+    wrap_build_tools()
     u.D.mkdir(parents=True,exist_ok=True)
     refdir=WORK/"refs"
     shutil.copyfile(refdir/"p31"/u.ref.old.FILES[1],u.D/u.ref.old.FILES[1])

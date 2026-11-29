@@ -3,9 +3,9 @@ set -Eeuo pipefail
 umask 077
 mkdir -p work/p34/build-host work/armgnu103
 # Only the frozen build-time tools and the five-record audio decoder are x86.
-# PRoot translates their paths in user space. The benchmark itself runs directly.
+# Explicit per-program QEMU launchers are confined to build tools. Inference runs directly.
 sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends proot qemu-user
+sudo apt-get install -y --no-install-recommends qemu-user
 url=https://cdimage.ubuntu.com/ubuntu-base/releases/22.04/release/ubuntu-base-22.04.5-base-amd64.tar.gz
 curl -fsSL --retry 3 "$url" -o work/p34/build-host.tar.gz
 echo "242cd8898b33ea806ef5f13b1076ed7c76f9f989d18384452f7166692438ff1a  work/p34/build-host.tar.gz" | sha256sum -c -
