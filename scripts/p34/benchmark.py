@@ -51,6 +51,9 @@ def audit(lib):
             args=[sys.executable,"scripts/verify_elf_abi.py",elf,root,"--allow-library",libraries[0],"--allow-library",libraries[1]]
             p=subprocess.run(args,capture_output=True,timeout=120)
             results[ota][elf.name]=p.returncode
+            if p.returncode:
+                detail=p.stderr.decode(errors="replace").splitlines()[-1:]
+                print("ABI",ota,elf.name,p.returncode,[s.replace(str(u.ROOT),"<workspace>")[:450] for s in detail],flush=True)
         # Strict acceptance precedes a single new-instrumentation functional smoke.
         if not any(results[ota].values()):
             model=Path((u.D/"model-dir").read_text())
@@ -59,6 +62,9 @@ def audit(lib):
             p=subprocess.run(cmd,input=(u.D/"p01.pcm").read_bytes(),cwd=model,capture_output=True,timeout=100)
             ev=[int(l.split()[4]) for l in p.stdout.splitlines() if l.startswith(b"E ") and l.split()[2]==b"0"]
             results[ota]["qemu_functional"]=p.returncode==0 and ev==[44800]
+            if not results[ota]["qemu_functional"]:
+                err=[x for x in p.stderr.splitlines() if not x.startswith((b"D ",b"B ",b"P ",b"R ",b"T "))]
+                print("Guest smoke",ota,"exit",p.returncode,"events",ev,"error",str(err[:3])[:300].replace(str(u.ROOT),"<workspace>"),flush=True)
     return results
 
 
@@ -72,7 +78,8 @@ def main(mode):
     u.check(version=="1.28.2","loaded ORT changed")
     if mode=="audit":
         results=audit(lib);(ROOT/"audit.json").write_text(json.dumps(results))
-        u.check(all(v.pop("qemu_functional",False) and not any(v.values()) for v in results.values()),"strict ABI/guest smoke")
+        print("OTA results",results,flush=True)
+        u.check(all(all(x==0 for k,x in v.items() if k!="qemu_functional") for v in results.values()),"strict ABI closure")
         return
     doc=dict(commit=os.environ["GITHUB_SHA"],platform=native,version=version,workloads={},caps={},errors=[],gates={})
     rows=doc["workloads"]

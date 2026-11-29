@@ -48,6 +48,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           python3 scripts/p34/benchmark.py audit
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ !cancelled() && hashFiles('work/p34/audit.json') != '' }}
         with:
           name: phase34-build-identity
           path: |
@@ -64,6 +65,8 @@ jobs:
           path: work/p34/native.json
           retention-days: 7
           if-no-files-found: error
+      - name: Check independent guest functional results
+        run: python3 -c 'import json; d=json.load(open("work/p34/audit.json")); assert all(d[k]["qemu_functional"] for k in ("14","15"))'
       - if: always()
         run: |
           rm -rf -- work artifacts
