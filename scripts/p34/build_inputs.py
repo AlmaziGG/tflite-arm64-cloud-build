@@ -17,6 +17,12 @@ UNMODIFIED_RUN = subprocess.run
 def wrap_build_tools():
     # Linux can exec these native shell launchers from qemu-user without binfmt,
     # chroot or privileged mounts. Keep every original compiler ELF byte-for-byte.
+    root=WORK/"build-host"
+    for item in root.rglob("*"):
+        if item.is_symlink() and os.path.isabs(os.readlink(item)):
+            relative=os.path.relpath(root/os.readlink(item).lstrip("/"),item.parent)
+            item.unlink()
+            item.symlink_to(relative)
     targets=set()
     for folder in ("bin", "libexec", phase2b.TRIPLE+"/bin"):
         for item in (phase2b.SDK/folder).rglob("*"):
@@ -38,7 +44,13 @@ def build_command(argv, **kw):
     ffmpeg = path == (u.s.PRIVATE/"ffmpeg").absolute()
     if ffmpeg:
         argv = ["/usr/bin/qemu-x86_64","-L",str(WORK/"build-host"),path,*argv[1:]]
-    return UNMODIFIED_RUN(argv,**kw)
+    try:
+        return UNMODIFIED_RUN(argv,**kw)
+    except subprocess.CalledProcessError as exc:
+        if path.is_relative_to(phase2b.SDK) and exc.stderr:
+            message=exc.stderr if isinstance(exc.stderr,str) else exc.stderr.decode(errors="replace")
+            print("Compiler diagnostic:",message[-700:].replace(str(u.ROOT),"<workspace>"),flush=True)
+        raise
 
 
 def instrument(source):
