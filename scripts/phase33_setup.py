@@ -77,7 +77,7 @@ def prepare(target):
     lib=sdk/"lib";exe=D/"continuous"
     link=["-L"+str(lib),"-Wl,-rpath-link,"+str(lib),"-lsherpa-onnx-c-api"]
     run([cc+"g++",*flags,"-std=c++17","-I"+str(cbits),"-I"+str(D),"-I"+str(include),
-         ROOT/"scripts/p33/continuous.cc",*objects,*link,"-lonnxruntime","-o",exe])
+         ROOT/"scripts/p33/continuous.cc",*objects,*link,"-lonnxruntime",*(["-pthread"] if target=="guest" else []),"-o",exe])
     run([cc+"gcc",*flags,"-I"+str(include),ROOT/"scripts/phase32/stt.c",*link,"-o",D/"original"])
     files=[*(enc.parent/f for f in MODEL_FILES),lib/"libonnxruntime.so",lib/"libsherpa-onnx-c-api.so",exe]
     inventory={f.name:[sha(f),f.stat().st_size,f.stat().st_blocks*512] for f in files}

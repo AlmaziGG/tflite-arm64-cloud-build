@@ -7,6 +7,7 @@ permissions:
   actions: read
 jobs:
   baseline:
+    if: ${{ !startsWith(github.event.head_commit.message, '[p33-guest-recheck]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -104,6 +105,7 @@ jobs:
           if-no-files-found: error
   guest:
     needs: short
+    if: ${{ !cancelled() && (needs.short.result == 'success' || startsWith(github.event.head_commit.message, '[p33-guest-recheck]')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -111,7 +113,17 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Verify host source equivalence and require measured reference and short gates
+        if: startsWith(github.event.head_commit.message, '[p33-guest-recheck]')
+        env:
+          REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git diff --check 02fd7595f08e188c8677f8c872e4781dd59981c2 HEAD
+          python3 -m py_compile scripts/phase33*.py
+          python3 scripts/phase33_resume.py gate
       - name: Verify archive identities and frozen labels
         env:
           REPOSITORY_ID: ${{ github.repository_id }}
@@ -225,12 +237,15 @@ jobs:
           if-no-files-found: error
   assemble:
     needs: [short, guest, soakA, soakB, holdout]
+    if: ${{ !cancelled() && needs.guest.result == 'success' && (startsWith(github.event.head_commit.message, '[p33-guest-recheck]') || (needs.short.result == 'success' && needs.soakA.result == 'success' && needs.soakB.result == 'success' && needs.holdout.result == 'success')) }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 105
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
+          fetch-depth: 0
           persist-credentials: false
       - env:
           REPOSITORY_ID: ${{ github.repository_id }}
@@ -240,7 +255,8 @@ jobs:
           SOAKA_ID: ${{ needs.soakA.outputs.artifact }}
           SOAKB_ID: ${{ needs.soakB.outputs.artifact }}
           HOLDOUT_ID: ${{ needs.holdout.outputs.artifact }}
-        run: python3 scripts/phase33_evidence.py assemble
+          DRIVER: ${{ startsWith(github.event.head_commit.message, '[p33-guest-recheck]') && 'scripts/phase33_resume.py' || 'scripts/phase33_evidence.py' }}
+        run: python3 "$DRIVER" assemble
       - id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
@@ -248,14 +264,18 @@ jobs:
           path: public33/
           if-no-files-found: error
   verify_artifact:
-    needs: assemble
+    needs: [assemble, guest]
+    if: ${{ !cancelled() && needs.assemble.result == 'success' && needs.guest.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
+          fetch-depth: 0
           persist-credentials: false
       - env:
           REPOSITORY_ID: ${{ github.repository_id }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ARTIFACT_ID: ${{ needs.assemble.outputs.artifact }}
-        run: python3 scripts/phase33_evidence.py verify
+          GUEST_ID: ${{ needs.guest.outputs.artifact }}
+          DRIVER: ${{ startsWith(github.event.head_commit.message, '[p33-guest-recheck]') && 'scripts/phase33_resume.py' || 'scripts/phase33_evidence.py' }}
+        run: python3 "$DRIVER" verify

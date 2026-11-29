@@ -81,11 +81,11 @@ def validate(job,d,commit):
                 check(r["finish"][0]==r["samples"]==r["processed"] and r["block"]["n"]==math.ceil(r["samples"]/320),"incomplete input")
                 if r["mode"]=="A":check(r["finish"][1]==r["processed"],"continuous feed gap")
                 if r["pace"]:check(r["finish"][3]+1>=r["samples"]/16,"scaled clock")
-def docs(parts,commit):
-    for j in JOBS:validate(j,parts[j],commit)
+def docs(parts,commit,commits=None):
+    for j in JOBS:validate(j,parts[j],commits[j] if commits else commit)
     def dump(x):return (json.dumps(x,sort_keys=True,allow_nan=False)+"\n").encode()
     bodies={j+".json":dump(parts[j]) for j in JOBS}
-    h.validate(parts["holdout"],commit)
+    h.validate(parts["holdout"],commits["holdout"] if commits else commit)
     bodies["speech-holdout.json"]=dump(parts["holdout"])
     bodies["source-pins.json"]=dump(dict(base=u.BASE,reference=u.REFERENCE,host=u.stt.SDK_PIN,arm=u.guest.PIN,
         header=u.HEADER,vad=u.VAD,model=u.stt.PIN,pcm_source="CC BY 4.0 Tatoeba",authors=["fjay69","EugeneGS"]))
