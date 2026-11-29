@@ -26,7 +26,7 @@ def wrap_build_tools():
     targets=set()
     for folder in ("bin", "libexec", phase2b.TRIPLE+"/bin"):
         for item in (phase2b.SDK/folder).rglob("*"):
-            if not item.is_file() or not os.access(item,os.X_OK):continue
+            if ".so" in item.name or not item.is_file() or not os.access(item,os.X_OK):continue
             with item.open("rb") as fp:header=fp.read(20)
             if header[:6]==b"\x7fELF\x02\x01" and int.from_bytes(header[18:20],"little")==62:
                 targets.add(item.resolve())
