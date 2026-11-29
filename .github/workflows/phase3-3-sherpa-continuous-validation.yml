@@ -7,7 +7,7 @@ permissions:
   actions: read
 jobs:
   baseline:
-    if: ${{ !startsWith(github.event.head_commit.message, '[p33-guest-recheck]') }}
+    if: ${{ !startsWith(github.event.head_commit.message, '[p33-guest-recheck]') && !startsWith(github.event.head_commit.message, '[p33-speech-confirmation]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -279,3 +279,56 @@ jobs:
           GUEST_ID: ${{ needs.guest.outputs.artifact }}
           DRIVER: ${{ startsWith(github.event.head_commit.message, '[p33-guest-recheck]') && 'scripts/phase33_resume.py' || 'scripts/phase33_evidence.py' }}
         run: python3 "$DRIVER" verify
+  lexical_confirmation:
+    if: startsWith(github.event.head_commit.message, '[p33-speech-confirmation]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require unchanged runner, reference artifacts and historical regressions
+        env:
+          REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git diff --exit-code 424d5f1d3e88d0cd73e5dfd071d774aca7eb48ba HEAD -- scripts/p33/continuous.cc scripts/phase33_setup.py scripts/verify_elf_abi.py
+          git diff --check 02fd7595f08e188c8677f8c872e4781dd59981c2 HEAD
+          ruby -rpsych -e 'Psych.parse_file(ARGV.fetch(0))' .github/workflows/phase3-3-sherpa-continuous-validation.yml
+          python3 -m py_compile scripts/phase33*.py
+          python3 scripts/phase33_resume.py gate
+          python3 scripts/phase33_setup.py
+          python3 scripts/phase33_clips.py legacy
+      - name: Prepare pinned guest toolchain and both firmware userspaces
+        run: |
+          bash scripts/prepare-armgnu103.sh
+          bash scripts/prepare-capsule-rootfs.sh > "$RUNNER_TEMP/ota-log" 2>&1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user
+      - name: Run frozen keyword challenge on host and ABI-approved guests
+        run: |
+          umask 077
+          python3 scripts/phase33_clips.py measure
+      - if: always()
+        run: rm -rf -- work artifacts && test ! -e work
+      - id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: phase33-lexical-confirmation
+          path: public-clips/
+          if-no-files-found: error
+  verify_lexical:
+    needs: lexical_confirmation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - env:
+          REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_ID: ${{ needs.lexical_confirmation.outputs.artifact }}
+        run: python3 scripts/phase33_clips.py verify
