@@ -21,3 +21,28 @@ jobs:
           path: platform.json
           retention-days: 7
           if-no-files-found: error
+  native:
+    needs: availability
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate historical archives before native experiments
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/p34/references.py work/p34/refs
+      - name: Build pinned ARM executable locally on the native worker
+        run: bash scripts/p34/prepare_arm.sh
+      - name: Record runtime version and direct native execution
+        run: |
+          python3 scripts/p34/platform_info.py
+          LD_LIBRARY_PATH="$PWD/work/p32/sherpa-onnx-v1.13.8-linux-aarch64-shared-cpu/lib" work/p32/continuous version
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: phase34-build-identity
+          path: work/p34/deployment.json
+          if-no-files-found: error
+          retention-days: 7

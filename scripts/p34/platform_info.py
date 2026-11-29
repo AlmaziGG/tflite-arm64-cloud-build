@@ -41,7 +41,13 @@ def observe():
     cpu = read("/proc/cpuinfo") or ""
     cpu0 = Path("/sys/devices/system/cpu/cpu0")
     part, implementer = (line_field(cpu, key) for key in ("CPU part", "CPU implementer"))
-    pid1 = elf_machine("/proc/1/exe")
+    try:
+        pid1 = elf_machine("/proc/1/exe")
+    except PermissionError:
+        # Only a 20-byte ELF header, from PID 1 on the disposable hosted VM.
+        probe = subprocess.run(["sudo", "-n", "head", "-c", "20", "/proc/1/exe"], capture_output=True)
+        pid1 = (int.from_bytes(probe.stdout[18:20], "little")
+                if probe.returncode == 0 and len(probe.stdout) == 20 and probe.stdout[:4] == b"\x7fELF" else None)
     process = elf_machine("/proc/self/exe")
     libc = os.confstr("CS_GNU_LIBC_VERSION")
     vm = subprocess.run(["systemd-detect-virt"], capture_output=True, text=True).stdout.strip()
