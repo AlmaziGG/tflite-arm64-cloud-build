@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import wave
 import phase33_evidence as ev
 import phase33_setup as u
@@ -72,8 +73,13 @@ def run(target):
         env=os.environ if prefix else dict(os.environ,LD_LIBRARY_PATH=str(lib))
         modes={}
         for mode in "AB":
+            # Offline correctness only. Allow initialization + translated execution.
+            # Real-time queue/deadline limits belong to the separate paced runs.
+            started=time.monotonic()
+            timeout=120+6*len(pcm)/32000 if prefix else 120
             p=subprocess.run([*prefix,u.D/"continuous",mode,"1","0","1","20","0","0"],cwd=model,env=env,
-                             input=pcm,capture_output=True,check=True,timeout=240)
+                             input=pcm,capture_output=True,check=True,timeout=timeout)
+            print("lexical",name,mode,"exit",p.returncode,"wall_seconds",round(time.monotonic()-started,2),flush=True)
             terminal=p.stderr.splitlines()[-1].split()
             u.check(terminal[0]==b"Z" and int(terminal[1])*2==len(pcm),"incomplete input")
             events=[]
