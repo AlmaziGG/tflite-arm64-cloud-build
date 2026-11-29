@@ -131,3 +131,30 @@ jobs:
           retention-days: 7
       - if: always()
         run: rm -rf -- work artifacts
+  guest_control:
+    if: ${{ startsWith(github.event.head_commit.message, '[p34-guest]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/p34/references.py work/p34/refs
+      - name: Recheck exact instrumented ELF against both original OTA libraries
+        run: |
+          bash scripts/prepare-armgnu103.sh
+          bash scripts/prepare-capsule-rootfs.sh > "$RUNNER_TEMP/ota-log" 2>&1
+          sudo apt-get install -y --no-install-recommends qemu-user
+          python3 scripts/p34/guest_control.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ !cancelled() && hashFiles('guest-control.json') != '' }}
+        with:
+          name: phase34-guest-control
+          path: guest-control.json
+          if-no-files-found: error
+          retention-days: 7
+      - if: always()
+        run: rm -rf -- work artifacts
