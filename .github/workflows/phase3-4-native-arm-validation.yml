@@ -22,6 +22,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   native:
+    if: ${{ !startsWith(github.event.head_commit.message, '[p34-report]') }}
     needs: availability
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 160
@@ -40,9 +41,29 @@ jobs:
         run: |
           python3 scripts/p34/platform_info.py
           LD_LIBRARY_PATH="$PWD/work/p32/sherpa-onnx-v1.13.8-linux-aarch64-shared-cpu/lib" work/p32/continuous version
+      - name: Verify both OTA closures and run bounded instrumentation smoke
+        run: |
+          bash scripts/prepare-capsule-rootfs.sh > "$RUNNER_TEMP/p34-ota" 2>&1
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python3 scripts/p34/benchmark.py audit
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: phase34-build-identity
-          path: work/p34/deployment.json
+          path: |
+            work/p34/deployment.json
+            work/p34/audit.json
           if-no-files-found: error
           retention-days: 7
+      - name: Run independent native PCM producer, consumer and budgets
+        run: python3 -u scripts/p34/benchmark.py measure
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ !cancelled() && hashFiles('work/p34/native.json') != '' }}
+        with:
+          name: phase34-native-measurements
+          path: work/p34/native.json
+          retention-days: 7
+          if-no-files-found: error
+      - if: always()
+        run: |
+          rm -rf -- work artifacts
+          rm -f -- "$RUNNER_TEMP/p34-ota"
