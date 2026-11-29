@@ -7,6 +7,7 @@ permissions:
   actions: read
 jobs:
   availability:
+    if: ${{ startsWith(github.event.head_commit.message, '[p34-measure]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 8
     steps:
@@ -22,7 +23,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   native:
-    if: ${{ !startsWith(github.event.head_commit.message, '[p34-report]') }}
+    if: ${{ startsWith(github.event.head_commit.message, '[p34-measure]') }}
     needs: availability
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 160
@@ -67,3 +68,36 @@ jobs:
         run: |
           rm -rf -- work artifacts
           rm -f -- "$RUNNER_TEMP/p34-ota"
+  baseline_and_harness:
+    if: ${{ startsWith(github.event.head_commit.message, '[p34-regression]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check immutable tree, syntax and historical inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=2f129721e89ab0136a92df93420188ec539bfc6f
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --check "$base" HEAD
+          test -z "$(git diff --name-only --diff-filter=CDMRTUXB "$base" HEAD)"
+          python3 -m compileall -q scripts/
+          for s in scripts/*.sh scripts/p34/*.sh; do bash -n "$s"; done
+          ruby -rpsych -e 'Psych.parse_file(ARGV.fetch(0))' .github/workflows/phase3-4-native-arm-validation.yml
+          python3 scripts/p34/references.py work/p34/refs
+      - name: Run all original methods and Phase 3.4 regressions
+        run: |
+          bash scripts/p34/host_fixture.sh
+          python3 -u scripts/p34/regression.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: phase34-regressions
+          path: regression-results.json
+          if-no-files-found: error
+          retention-days: 7
+      - if: always()
+        run: rm -rf -- work public public31 public32 artifacts
