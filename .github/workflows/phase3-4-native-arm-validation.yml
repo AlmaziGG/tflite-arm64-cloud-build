@@ -105,13 +105,14 @@ jobs:
       - if: always()
         run: rm -rf -- work public public31 public32 artifacts
   live_consumer:
-    if: ${{ startsWith(github.event.head_commit.message, '[p34-regression]') }}
+    if: ${{ startsWith(github.event.head_commit.message, '[p34-live]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           persist-credentials: false
+          fetch-depth: 0
       - env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/p34/references.py work/p34/refs
