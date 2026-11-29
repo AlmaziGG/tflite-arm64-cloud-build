@@ -1,0 +1,95 @@
+name: Phase 3.2 independent speech comparison
+on:
+  push:
+    branches: [codex/phase3-2-wakeword-comparison-20261123]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare_and_analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check base and regressions
+        run: |
+          git merge-base --is-ancestor 1779b48443c72d970b9a8ad82850a0a8a73e7b3c HEAD
+          git diff --check 1779b48443c72d970b9a8ad82850a0a8a73e7b3c HEAD
+          git diff --exit-code 1779b48443c72d970b9a8ad82850a0a8a73e7b3c HEAD -- $(git ls-tree -r --name-only 1779b48443c72d970b9a8ad82850a0a8a73e7b3c)
+          python3 -m py_compile scripts/*.py scripts/phase32/*.py
+          for s in scripts/*.sh; do bash -n "$s"; done
+          ruby -rpsych -e 'Psych.parse_file(ARGV.fetch(0))' .github/workflows/phase3-2-wakeword-comparison.yml
+          bash scripts/preflight.sh
+          python3 scripts/test_phase2b.py
+          python3 scripts/test_phase2c.py
+          python3 scripts/test_phase2d.py
+          python3 scripts/test_speech31.py
+      - name: Verify immutable Phase 2B artifact
+        env:
+          REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -c 'from sys import path; path.insert(0,"scripts"); import phase2c; phase2c.art.mkdir(exist_ok=True); phase2c.baseline()'
+      - name: Verify SDK and prepare native and cross builds
+        run: |
+          bash scripts/prepare-armgnu103.sh
+          bash scripts/phase3-build.sh
+          python3 scripts/test_phase3.py
+          python3 -c 'from sys import path; path.insert(0,"scripts"); import speech31; speech31.identity()'
+      - name: Build pristine Rust reference and host comparison binaries
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal
+          python3 scripts/phase32/build.py
+      - name: Verify historical reference ZIP and its manifests
+        env:
+          REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/compare32.py baseline
+      - name: Prepare both OTA userspaces
+        run: |
+          bash scripts/prepare-capsule-rootfs.sh > "$RUNNER_TEMP/ota-log" 2>&1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user
+      - name: Audit both OTAs then compare emulated inference
+        run: python3 scripts/phase3.py
+      - name: Exercise verification against tampered copies of measured evidence
+        run: python3 scripts/test_phase3.py ArtifactTests
+      - name: Fetch licensed source recordings into runner-private storage
+        run: python3 scripts/speech31.py prepare
+      - name: Measure both firmware variants and validate public projections
+        run: |
+          umask 077
+          python3 scripts/speech31.py measure
+          python3 scripts/test_speech31.py MeasuredTests
+      - name: Compare independent detectors and streaming STT
+        run: |
+          umask 077
+          python3 scripts/compare32.py
+          python3 scripts/test_compare32.py
+      - name: Discard private media and traces
+        if: always()
+        run: rm -rf -- work/phase31-private work/p3/trace.private work/p32
+      - id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: phase32-comparison
+          if-no-files-found: error
+          path: |
+            public32/comparison.json
+            public32/SHA256SUMS
+  verify_artifact:
+    needs: compare_and_analyze
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          ARTIFACT_ID: ${{ needs.compare_and_analyze.outputs.artifact }}
+        run: python3 scripts/compare32.py verify
