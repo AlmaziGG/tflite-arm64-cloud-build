@@ -9,12 +9,13 @@ import stat
 import sys
 import zipfile
 import phase33_setup as u
+import phase33_holdout as h
 from phase2d import check
 
 JOBS=("short","guest","soakA","soakB")
 NAME="phase33-verified-evidence"
 OUT=Path("public33")
-FILES={j+".json" for j in JOBS}|{"PHASE-3.3-REPORT.md","source-pins.json","regression-results.json"}
+FILES={j+".json" for j in JOBS}|{"PHASE-3.3-REPORT.md","source-pins.json","regression-results.json","speech-holdout.json"}
 def archive(data,digest,names):
     check("sha256:"+u.s.sha(data)==digest,"archive digest")
     with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -23,10 +24,16 @@ def archive(data,digest,names):
         return {n:z.read(n) for n in names}
 def keys(d,expected):check(set(d)==set(expected.split()),"invalid report fields")
 def validate(job,d,commit):
-    keys(d,"commit job inventory ort archive_bytes runs cap")
+    keys(d,"commit job inventory ort archive_bytes runs cap machine")
+    keys(d["machine"],"kernel cpu clock_ticks compiler qemu")
+    for key in ("kernel","cpu","compiler","qemu"):
+        value=d["machine"][key]
+        if key=="qemu" and job!="guest":check(value is None,"QEMU scope")
+        else:check(isinstance(value,str) and re.fullmatch(r"[A-Za-z0-9_.()+@ :~-]{1,130}",value),"machine metadata")
+    check(type(d["machine"]["clock_ticks"]) is int and d["machine"]["clock_ticks"]>0,"clock ticks")
     if job=="short":
         cap=d["cap"]
-        keys(cap,"enforced exit limit peak cpu_quota oom_kill" if cap["enforced"] else "enforced exit")
+        keys(cap,"enforced exit limit peak cpu_quota oom_kill current_after" if cap["enforced"] else "enforced exit")
         check(all(type(v) is int for k,v in cap.items() if k!="cpu_quota"),"controller values")
         if cap["enforced"]:check(cap["limit"]==134217728 and cap["cpu_quota"]==[100000,100000],"actual limits")
     else:check(d["cap"]=={},"unexpected limits")
@@ -56,7 +63,7 @@ def validate(job,d,commit):
                 else:check(type(x) in (int,float) and math.isfinite(x),"non-numeric measurement")
             for k in "exit threads pace endpoint roll guard affinity repeat samples processed wall_s init finish miss_20ms vad_active_blocks first_events".split():numeric(r[k])
             for t,m in r["mem"]:
-                keys(m,"VmRSS VmHWM Threads Pss Anonymous Private_Dirty RssFile fd children thread_cpu_ticks")
+                keys(m,"VmRSS VmHWM Threads Pss Anonymous Private_Dirty RssFile fd children thread_cpu_ticks user_ticks system_ticks mapped_c_api mapped_ort")
                 numeric([t,*m.values()])
             def statcheck(st):
                 keys(st,"n total p50 p95 p99 max");numeric(list(st.values()))
@@ -70,6 +77,7 @@ def validate(job,d,commit):
                 check(p["events"]==p["tp"]+p["fp"] and p["tp"]==p["pcm_latency_ms"]["n"],"event accounting")
             check(r["exit"] in (0,9) and r["processed"]<=r["samples"],"runner exit")
             if r["exit"]==0:
+                check(len(r["finish"])==9 and r["finish"][2]<=r["finish"][5] and 0<=r["finish"][8]<=r["finish"][1],"lifecycle counters")
                 check(r["finish"][0]==r["samples"]==r["processed"] and r["block"]["n"]==math.ceil(r["samples"]/320),"incomplete input")
                 if r["mode"]=="A":check(r["finish"][1]==r["processed"],"continuous feed gap")
                 if r["pace"]:check(r["finish"][3]+1>=r["samples"]/16,"scaled clock")
@@ -77,6 +85,8 @@ def docs(parts,commit):
     for j in JOBS:validate(j,parts[j],commit)
     def dump(x):return (json.dumps(x,sort_keys=True,allow_nan=False)+"\n").encode()
     bodies={j+".json":dump(parts[j]) for j in JOBS}
+    h.validate(parts["holdout"],commit)
+    bodies["speech-holdout.json"]=dump(parts["holdout"])
     bodies["source-pins.json"]=dump(dict(base=u.BASE,reference=u.REFERENCE,host=u.stt.SDK_PIN,arm=u.guest.PIN,
         header=u.HEADER,vad=u.VAD,model=u.stt.PIN,pcm_source="CC BY 4.0 Tatoeba",authors=["fjay69","EugeneGS"]))
     bodies["regression-results.json"]=dump({"baseline_suites":[24,52,12,6,8,15,10,4,11,11],"baseline_total":153})
@@ -99,6 +109,8 @@ def main(mode):
         for j in JOBS:
             data,digest=u.ref.p.ref.b.public.download(dict(env,ARTIFACT_ID=env[j.upper()+"_ID"]),name="phase33-"+j)
             parts[j]=json.loads(archive(data,digest,{j+".json"})[j+".json"])
+        data,digest=u.ref.p.ref.b.public.download(dict(env,ARTIFACT_ID=env["HOLDOUT_ID"]),name="phase33-holdout")
+        parts["holdout"]=json.loads(archive(data,digest,{"speech-holdout.json"})["speech-holdout.json"])
         files=docs(parts,commit)
         OUT.mkdir(exist_ok=True)
         for n,b in files.items():(OUT/n).write_bytes(b)
@@ -107,6 +119,8 @@ def main(mode):
         data,digest=u.ref.p.ref.b.public.download(env,name=NAME)
         files=archive(data,digest,FILES|{"SHA256SUMS"})
         check(files.pop("SHA256SUMS")==u.ref.p.sums(files),"inner manifest")
-        check(files==docs({j:json.loads(files[j+".json"]) for j in JOBS},commit),"derived report mismatch")
+        parts={j:json.loads(files[j+".json"]) for j in JOBS}
+        parts["holdout"]=json.loads(files["speech-holdout.json"])
+        check(files==docs(parts,commit),"derived report mismatch")
         print("Verified",digest)
 if __name__=="__main__":main(sys.argv[1])

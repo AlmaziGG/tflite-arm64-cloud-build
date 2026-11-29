@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import platform
 from pathlib import Path
 import re
 import statistics
@@ -61,8 +62,13 @@ def snapshot(pid):
         values["children"]=sum(len(f.read_text().split()) for f in (path/"task").glob("*/children"))
         ticks=[(f/"stat").read_text().rsplit(")",1)[1].split() for f in (path/"task").iterdir()]
         values["thread_cpu_ticks"]=sorted(int(v[11])+int(v[12]) for v in ticks)
+        values["user_ticks"]=sum(int(v[11]) for v in ticks)
+        values["system_ticks"]=sum(int(v[12]) for v in ticks)
+        maps=(path/"maps").read_text()
+        values["mapped_c_api"]=int("libsherpa-onnx-c-api.so" in maps)
+        values["mapped_ort"]=int("libonnxruntime.so" in maps)
         return values
-    except (FileNotFoundError,AttributeError,ProcessLookupError,PermissionError):return None
+    except (FileNotFoundError,AttributeError,IndexError,ProcessLookupError,PermissionError):return None
 
 def handoff_hash(blob):
     h=2166136261
@@ -139,19 +145,24 @@ def capped_probe(lib,model):
            "--property=CPUQuota=100%","--working-directory="+str(model),"--setenv="+env]
     pcm,_=layout("dense")
     # Open the controller from inside the actual constrained service.
-    script='g=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); "$@" >/dev/null 2>/dev/null; rc=$?; cat "$g"/memory.max "$g"/memory.peak "$g"/cpu.max "$g"/memory.events; exit "$rc"'
+    script='g=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); "$@" >/dev/null 2>/dev/null; rc=$?; cat "$g"/memory.max "$g"/memory.peak "$g"/cpu.max "$g"/memory.current "$g"/memory.events; exit "$rc"'
     res=subprocess.run([*probe,"/bin/bash","-c",script,"probe",D/"continuous","A","1","0","1","20","0","0"],
                        input=pcm,capture_output=True,timeout=90)
     lines=res.stdout.decode().splitlines()
     if len(lines)<5 or lines[0]!="134217728":return dict(enforced=0,exit=res.returncode)
     return dict(enforced=1,exit=res.returncode,limit=int(lines[0]),peak=int(lines[1]),
-                cpu_quota=list(map(int,lines[2].split())),oom_kill=int(dict(v.split() for v in lines[3:])["oom_kill"]))
+                cpu_quota=list(map(int,lines[2].split())),current_after=int(lines[3]),oom_kill=int(dict(v.split() for v in lines[4:])["oom_kill"]))
 
 def main(job):
     guest=job=="guest"
     lib,model,inventory=setup.prepare("guest" if guest else "host")
+    cpu_name=re.search(r"(?m)^model name\s*:\s*(.+)$",Path("/proc/cpuinfo").read_text())
+    cc=ROOT/"work/armgnu103/bin/aarch64-none-linux-gnu-g++" if guest else "g++"
+    machine=dict(kernel=platform.release(),cpu=cpu_name[1].strip() if cpu_name else "unknown",
+                 clock_ticks=os.sysconf("SC_CLK_TCK"),compiler=subprocess.check_output([cc,"-dumpfullversion"],text=True).strip(),
+                 qemu=subprocess.check_output(["qemu-aarch64","--version"],text=True).splitlines()[0] if guest else None)
     runtime=lib/"libonnxruntime.so"
-    report=dict(commit=os.environ["GITHUB_SHA"],job=job,inventory=inventory,ort=[],cap={},
+    report=dict(commit=os.environ["GITHUB_SHA"],job=job,inventory=inventory,ort=[],cap={},machine=machine,
                 archive_bytes={p.name:p.stat().st_size for p in D.glob("*.tar.bz2")},runs={})
     if guest:
         prefixes=setup.prefixes(lib)

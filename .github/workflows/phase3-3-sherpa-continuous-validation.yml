@@ -195,8 +195,36 @@ jobs:
           name: phase33-soakB
           path: soakB.json
           if-no-files-found: error
+  holdout:
+    needs: short
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Verify immutable reference
+        env:
+          REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/phase33_setup.py
+      - name: Evaluate independent Russian negative speech
+        run: |
+          umask 077
+          PYTHONPATH=scripts python3 -c 'import phase33_setup as s; s.prepare("host")'
+          python3 scripts/phase33_holdout.py
+      - if: always()
+        run: rm -rf -- work artifacts && test ! -e work
+      - id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: phase33-holdout
+          path: speech-holdout.json
+          if-no-files-found: error
   assemble:
-    needs: [short, guest, soakA, soakB]
+    needs: [short, guest, soakA, soakB, holdout]
     runs-on: ubuntu-24.04
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -211,6 +239,7 @@ jobs:
           GUEST_ID: ${{ needs.guest.outputs.artifact }}
           SOAKA_ID: ${{ needs.soakA.outputs.artifact }}
           SOAKB_ID: ${{ needs.soakB.outputs.artifact }}
+          HOLDOUT_ID: ${{ needs.holdout.outputs.artifact }}
         run: python3 scripts/phase33_evidence.py assemble
       - id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

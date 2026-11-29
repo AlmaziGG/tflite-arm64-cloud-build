@@ -66,13 +66,16 @@ struct Session {
     const SherpaOnnxOnlineRecognizer *rec;
     Stream stream{nullptr,SherpaOnnxDestroyOnlineStream};
     Decision decisions[3];
-    Sample start=0,last_feed=0, fed=0;int chunks=0,resets=0;
+    Sample start=0,last_feed=0,fed=0,preroll=0;int chunks=0,resets=0,opens=0;
+    double open_ms=0,peak_open_ms=0;
     void close(){
         if(stream){stream.reset();++resets;}
         for(auto& d:decisions)d.reset();
     }
     void open(Sample at){
+        auto before=Clock::now();
         stream.reset(SherpaOnnxCreateOnlineStream(rec));need(bool(stream),"stream init");
+        auto ms=elapsed(before);open_ms+=ms;peak_open_ms=std::max(peak_open_ms,ms);++opens;
         start=at;chunks=0;
     }
     void drain(){
@@ -92,6 +95,8 @@ struct Session {
     }
 };
 static int run(int argc,char** argv){
+    // Redirected stdout is block-buffered by default. Publish each event at the live decision.
+    need(setvbuf(stdout,nullptr,_IONBF,0)==0,"event channel buffering");
     if(argc==2 && !strcmp(argv[1],"version")){puts(OrtGetApiBase()->GetVersionString());return 0;}
     if(argc==2 && !strcmp(argv[1],"test")){
         need(words("«АЛИСА!»").initial && words("Алисы алисе алису Алисой _Алиса Алиса2 предАлиса").hits==0,"unicode");
@@ -142,7 +147,7 @@ static int run(int argc,char** argv){
             while(first<ring.size() && ring[first].end<=session.last_feed)++first;
             need(first<ring.size(),"pre-roll extent");
             session.open(ring[first].end-ring[first].n);
-            for(;first+1<ring.size();++first)session.feed(ring[first]);
+            for(;first+1<ring.size();++first){session.feed(ring[first]);session.preroll+=ring[first].n;}
         }
         if(session.stream){
             session.feed(b);
@@ -173,7 +178,8 @@ static int run(int argc,char** argv){
         fprintf(stderr,"B %.5f %.5f %.5f %d\n",elapsed(before),paced?ingest-due:0,paced?elapsed(epoch)-due:0,active);
     }
     if(session.stream){SherpaOnnxOnlineStreamInputFinished(session.stream.get());session.drain();}
-    fprintf(stderr,"Z %lld %lld %d %.4f %.4f\n",(long long)end,(long long)session.fed,session.resets,elapsed(epoch),cpu()-cpu_start);
+    fprintf(stderr,"Z %lld %lld %d %.4f %.4f %d %.5f %.5f %lld\n",(long long)end,(long long)session.fed,session.resets,
+            elapsed(epoch),cpu()-cpu_start,session.opens,session.open_ms,session.peak_open_ms,(long long)session.preroll);
     return 0;
 }
 int main(int argc,char** argv){try{return run(argc,argv);}catch(const std::exception& e){fprintf(stderr,"error %s\n",e.what());return 2;}}

@@ -3,6 +3,8 @@ import copy
 import io
 import json
 import os
+import select
+import subprocess
 from pathlib import Path
 import sys
 import unittest
@@ -59,6 +61,31 @@ class Measured(unittest.TestCase):
                 if r["guard"]:self.assertTrue(all(p["events"]==0 for p in r["policy"]))
                 if r["case"]=="idle" and r["mode"]=="B":self.assertEqual(r["decode"]["n"],0)
 
+class LivePipe(unittest.TestCase):
+    def test_partial_writes_deliver_before_eof_and_restart(self):
+        model=Path((u.D/"model-dir").read_text())
+        command=[u.D/"continuous","A","1","0","1","20","0","0"]
+        env=dict(os.environ,LD_LIBRARY_PATH=str(u.D/u.stt.SDK/"lib"))
+        pcm=(u.D/"p01.pcm").read_bytes()
+        def spawn():
+            return subprocess.Popen(command,cwd=model,env=env,stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0)
+        with spawn() as proc:
+            try:
+                for offset in range(0,len(pcm),157):
+                    proc.stdin.write(pcm[offset:offset+157])
+                self.assertTrue(select.select([proc.stdout],[],[],15)[0],"event delayed until EOF")
+                first=proc.stdout.readline().split()
+                self.assertEqual(first[:3],[b"E",b"1",b"0"])
+                proc.terminate()
+                self.assertEqual(proc.wait(timeout=10),-15)
+            finally:
+                if proc.poll() is None:proc.kill()
+        with spawn() as restarted:
+            out,_=restarted.communicate(pcm,timeout=20)
+            self.assertEqual(restarted.returncode,0)
+            self.assertEqual(out.splitlines()[0].split()[:5],first[:5])
+
 if __name__=="__main__":
     job=sys.argv.pop()
     if job=="baseline":
@@ -72,4 +99,4 @@ if __name__=="__main__":
             assert {k:v["first"] for k,v in data.items()}==expected
         unittest.main(defaultTest="Logic")
     elif job=="logic":unittest.main(defaultTest="Logic")
-    else:unittest.main()
+    else:unittest.main(defaultTest=["Logic","Measured"]+(["LivePipe"] if job=="short" else []))
