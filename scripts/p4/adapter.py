@@ -11,6 +11,8 @@ def generate(src):
         nonlocal text
         if text.count(a)!=1:raise ValueError("adapter source anchor")
         text=text.replace(a,b)
+    sub('need((vad || std::string(argv[1])=="A") && (threads==1 || threads==2) && roll>=0,"profile");',
+        'need((!strcmp(argv[1],"initial") || !strcmp(argv[1],"anywhere")) && !vad && threads==1 && !paced && endpoint==1 && roll==20 && !guard && !slow,"profile");')
     sub('Sample end=0;','printf("READY 1 %s\\n",OrtGetApiBase()->GetVersionString()); Sample end=0;')
     a=text.index("Block b{};size_t bytes=");z=text.index("b.n=bytes/2",a)
     text=text[:a]+'''int flags=getchar(); if(flags==EOF){need(!ferror(stdin),"input");break;}

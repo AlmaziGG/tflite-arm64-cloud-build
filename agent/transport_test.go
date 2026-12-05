@@ -30,8 +30,8 @@ func TestMain(m *testing.M) {
 			}
 			end += int64(n)
 			var c int64
-			if end == 3200 {
-				c = 1600
+			if end%64000 == 3200 {
+				c = end - 1600
 			}
 			fmt.Printf("FRAME %d %d\n", end, c)
 		}

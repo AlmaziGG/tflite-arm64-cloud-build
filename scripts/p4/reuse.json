@@ -1,0 +1,44 @@
+[
+  [
+    "СКАТ",
+    "77efd7b2f59d84681ca00e79fc1debaf3aa33bba",
+    "scripts/p33/continuous.cc; scripts/p34/stream.py,live.py,handoff.py,references.py,verification.py",
+    "ADAPT",
+    "Сохранены веса, CPU-профиль, разбор слова и watermark. Отдельный framed adapter с READY и подтверждением каждого блока. Python используется только стендом."
+  ],
+  [
+    "alice-for-marusia",
+    "4cd3026c5bc6dae461a32e561745a52fb508f8b0",
+    "src/alice_for_marusia/app.py,workers.py,audio.py,speech.py",
+    "REFERENCE ONLY · MIT",
+    "Разделение жизни распознавателя и запроса, защита вывода до drain. Edge TTS, отдельные Python-интерпретаторы и device-specific audio не перенесены."
+  ],
+  [
+    "OpenCapsule",
+    "a17b2e7575deff1a7bec812d40792ede8fe6517a",
+    "internal/agent/session.go; internal/wakeword/exec/exec.go; internal/vad/endpointer.go; internal/audio/highpass.go; internal/provider/pipeline/pipeline.go",
+    "REFERENCE ONLY · Apache-2.0",
+    "Единственный владелец capture, bounded history, переход по завершению воспроизведения. Free-text stdout заменён числовым протоколом. Сервер, БД и фильтр из Mini не нужны."
+  ],
+  [
+    "Capsula-mini-Tools-Lite",
+    "9ebb62ec2e796f5373152689f7bfc3eb4dca68d6",
+    "core/bins/micro_p_libs/{micro_agent/agent.py,micro_agent/core/{state,loop,events}.py,micro_agent/modules/{speech,tts,audio}.py,micro_llm/engines/deepseek.py,micro_llm/net/sse.py,micro_llm/text/plain.py,micro_asr/engines/yandexv1.py,micro_tts/engines/yandexv1.py}",
+    "REFERENCE ONLY · GPL-2.0",
+    "SSE DeepSeek и нормализация — ориентиры для тестирования. Реализация написана по официальному протоколу. REST v1, GPL код, HAL, патчи и лицензии моделей не переносятся."
+  ],
+  [
+    "LibreCapsula",
+    "ebf811ecefb050d396ec4f6272c6e59e35a59652",
+    "crates/jb-rockchip/src/backup.rs; firstgen.rs; README.md",
+    "REFERENCE ONLY · MIT",
+    "Только ограничения воспроизводимого полного бэкапа. Объём размеченного раздела не доказывает доступное пространство MRC01BL."
+  ],
+  [
+    "standalone-prototype",
+    "локальный исходный проект",
+    "internal/speech/yandex.go; internal/llm/deepseek.go",
+    "REFERENCE ONLY",
+    "Региональные URL и envelope TTS полезны. Асинхронное файловое STT не даёт двусторонний поток gRPC. Исходный проект оставлен в исходном состоянии."
+  ]
+]

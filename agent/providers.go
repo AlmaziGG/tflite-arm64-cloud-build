@@ -73,7 +73,13 @@ func (s services) recognize(parent context.Context, frames <-chan []byte) (strin
 				done <- response{"", invalid}
 				return
 			}
+			if r.GetPartial() != nil {
+				mark(ctx, "asr_partial")
+			}
 			a := r.GetFinal()
+			if a != nil {
+				mark(ctx, "asr_final")
+			}
 			key := r.GetAudioCursors().GetFinalIndex()
 			if z := r.GetFinalRefinement(); z != nil {
 				a = z.GetNormalizedText()
@@ -105,6 +111,7 @@ func (s services) recognize(parent context.Context, frames <-chan []byte) (strin
 			return "", invalid
 		case b, ok := <-frames:
 			if !ok {
+				mark(ctx, "capture_sent")
 				if e = stream.CloseSend(); e != nil {
 					return "", e
 				}
@@ -222,6 +229,7 @@ func (s services) answer(ctx context.Context, history []msg, q string) (string, 
 				return "", invalid
 			}
 			if c.Delta.Content != "" {
+				mark(ctx, "llm_first_answer")
 				first.Stop()
 				out.WriteString(c.Delta.Content)
 			}
@@ -277,6 +285,7 @@ func (s services) synthesize(ctx context.Context, text string) ([]byte, error) {
 			return nil, invalid
 		}
 		timer.Stop()
+		mark(ctx, "tts_first_pcm")
 		out = append(out, b...)
 	}
 	if limited.N == 0 || len(out) == 0 || len(out)%2 != 0 || bytes.HasPrefix(out, []byte("RIFF")) {

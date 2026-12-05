@@ -15,6 +15,7 @@ import (
 )
 
 type turn struct {
+	Marks                                         map[string]int64
 	ID                                            int
 	Candidate, Confirmed, Start, End              int64
 	InputSHA                                      string
@@ -53,6 +54,9 @@ type outcome struct {
 }
 
 func process(ctx context.Context, svc services, ch <-chan []byte, hist []msg, t turn, start time.Time, out string) (o outcome) {
+	timer := &timeline{start: start, marks: map[string]int64{}}
+	ctx = context.WithValue(ctx, timeKey{}, timer)
+	defer func() { o.turn.Marks = timer.snapshot() }()
 	o.turn = t
 	o.turn.Status = "ASR_ERROR"
 	q, e := svc.recognize(ctx, ch)
@@ -93,6 +97,7 @@ func process(ctx context.Context, svc services, ch <-chan []byte, hist []msg, t 
 			return
 		}
 	}
+	mark(ctx, "sink_start")
 	if delay(ctx, time.Duration(len(pcm))*time.Second/32000) != nil {
 		return
 	}
@@ -110,28 +115,40 @@ func run(parent context.Context, c settings, in io.Reader, svc services) (res re
 	if e != nil {
 		return res, e
 	}
-	child := exec.CommandContext(ctx, exe, c.policy, "1", "0", "1", "20", "0", "0")
-	child.Dir = c.model
-	child.Env = []string{"LD_LIBRARY_PATH=" + os.Getenv("LD_LIBRARY_PATH"), "LANG=C"}
-	w, e := child.StdinPipe()
-	if e != nil {
-		return res, e
-	}
-	stdout, e := child.StdoutPipe()
-	if e != nil {
-		return res, e
-	}
-	if e = child.Start(); e != nil {
-		return res, e
+	var child *exec.Cmd
+	var w io.WriteCloser
+	var scan *bufio.Scanner
+	for attempt := 0; attempt < 2; attempt++ {
+		child = exec.CommandContext(ctx, exe, c.policy, "1", "0", "1", "20", "0", "0")
+		child.Dir = c.model
+		child.Env = []string{"LD_LIBRARY_PATH=" + os.Getenv("LD_LIBRARY_PATH"), "LANG=C"}
+		w, e = child.StdinPipe()
+		if e != nil {
+			return res, e
+		}
+		stdout, e := child.StdoutPipe()
+		if e != nil {
+			return res, e
+		}
+		if e = child.Start(); e != nil {
+			return res, e
+		}
+		scan = bufio.NewScanner(stdout)
+		process := child.Process
+		readyTimeout := time.AfterFunc(15*time.Second, func() { process.Kill() })
+		ready := scan.Scan() && scan.Text() == "READY 1 1.28.2"
+		stopped := readyTimeout.Stop()
+		if ready && stopped {
+			break
+		}
+		w.Close()
+		child.Process.Kill()
+		child.Wait()
+		if attempt == 1 || delay(ctx, 250*time.Millisecond) != nil {
+			return res, fault("detector_ready")
+		}
 	}
 	defer func() { w.Close(); cancel(); child.Wait() }()
-	scan := bufio.NewScanner(stdout)
-	watch := time.AfterFunc(15*time.Second, cancel)
-	if !scan.Scan() || scan.Text() != "READY 1 1.28.2" {
-		watch.Stop()
-		return res, fault("detector_ready")
-	}
-	watch.Stop()
 	start := time.Now()
 	res.Version = 1
 	frames := make(chan []byte, 50)
@@ -205,7 +222,17 @@ func run(parent context.Context, c settings, in io.Reader, svc services) (res re
 			<-done
 		}
 	}()
-	for b := range frames {
+	for {
+		var b []byte
+		var ok bool
+		select {
+		case <-ctx.Done():
+			return res, ctx.Err()
+		case b, ok = <-frames:
+		}
+		if !ok {
+			break
+		}
 		res.QueueMax = max(res.QueueMax, len(frames)+1)
 		if done != nil {
 			select {
@@ -225,7 +252,7 @@ func run(parent context.Context, c settings, in io.Reader, svc services) (res re
 			reset = false
 		}
 		order.PutUint16(header[1:], uint16(len(b)/2))
-		watch = time.AfterFunc(3*time.Second, cancel)
+		watch := time.AfterFunc(3*time.Second, cancel)
 		_, e = w.Write(append(header[:], b...))
 		if e != nil || !scan.Scan() {
 			watch.Stop()

@@ -1,0 +1,33 @@
+{
+  "ASR": {
+    "proto": "github.com/yandex-cloud/go-genproto v0.147.0",
+    "generated_commit": "c77c99fa535258c382e157c8990385071b95fa95",
+    "reference_cloudapi": "c4f67c51b8cf515a83a97154d69e2a9a60c3a934",
+    "reference_git_blobs": {
+      "stt": "4db1fe17d819070d19f63a69775c40f7cac442e3",
+      "service": "1b1b352b1bf6385e2b85dce980390634c128bc46"
+    },
+    "method": "/speechkit.stt.v3.Recognizer/RecognizeStreaming",
+    "endpoint": "stt.api.ml.yandexcloud.kz:443",
+    "model": "general",
+    "language": "ru-RU",
+    "format": "PCM16 mono 16000",
+    "auth": "service-account Api-Key",
+    "source": "https://yandex.cloud/ru-kz/docs/speechkit/stt-v3/api-ref/grpc/Recognizer/recognizeStreaming"
+  },
+  "LLM": {
+    "endpoint": "https://api.deepseek.com/chat/completions",
+    "model": "deepseek-flash",
+    "thinking": "disabled",
+    "stream": "SSE",
+    "token_limit": 256,
+    "source": "https://api-docs.deepseek.com/api/create-chat-completion/"
+  },
+  "TTS": {
+    "endpoint": "https://tts.api.ml.yandexcloud.kz/tts/v3/utteranceSynthesis",
+    "format": "LINEAR16_PCM 16000 mono",
+    "voice_candidate": "alena",
+    "source": "https://yandex.cloud/ru-kz/docs/speechkit/tts-v3/api-ref/Synthesizer/utteranceSynthesis"
+  },
+  "dependency_licenses": "go-genproto and gRPC Apache-2.0; Go standard library, protobuf-go and golang.org/x BSD-style. Module checksums in agent/go.sum. Sherpa Apache-2.0, ORT MIT plus third-party notices. See Phase 3.4 deployment manifest before redistribution."
+}
