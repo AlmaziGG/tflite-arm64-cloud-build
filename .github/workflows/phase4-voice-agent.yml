@@ -1,0 +1,58 @@
+name: Phase 4 standalone agent
+on:
+  push:
+    branches: [codex/phase4-standalone-voice-agent-20261205]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  trial:
+    if: startsWith(github.event.head_commit.message, '[p4-trials]')
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [host, arm, abi, regression]
+    runs-on: ${{ matrix.target == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Verify baseline and immutable sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --check 77efd7b2f59d84681ca00e79fc1debaf3aa33bba HEAD
+          test -z "$(git diff --name-only --diff-filter=CDMRTUXB 77efd7b2f59d84681ca00e79fc1debaf3aa33bba HEAD)"
+          python3 scripts/p4/lab.py base
+      - name: Run contracts
+        run: |
+          go -C agent mod verify
+          go -C agent vet ./...
+          go -C agent test -race -count=1 -v ./...
+      - if: matrix.target == 'regression'
+        run: |
+          bash scripts/p34/host_fixture.sh
+          python3 scripts/p34/regression.py
+          python3 scripts/p34/test_evidence.py work/p4/baseline
+          cp regression-results.json phase4-regression.json
+      - if: matrix.target == 'abi'
+        run: |
+          bash scripts/prepare-armgnu103.sh
+          bash scripts/prepare-capsule-rootfs.sh > "$RUNNER_TEMP/ota" 2>&1
+          sudo apt-get install -y --no-install-recommends qemu-user
+      - if: matrix.target != 'regression'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: python3 -u scripts/p4/lab.py "$TARGET"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: phase4-${{ matrix.target }}
+          path: phase4-${{ matrix.target }}.json
+          retention-days: 30
+          if-no-files-found: error
