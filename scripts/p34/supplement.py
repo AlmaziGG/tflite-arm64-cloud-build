@@ -23,7 +23,12 @@ def resume(mode):
     primary=json.loads(ref.evidence.archive(data,digest,{"native.json"})["native.json"])
     ref.check(all(primary["gates"][k] for k in ("functional","compute","mixed60","mixed300","dense300","soak3600")),"primary prerequisites")
     env=platform_info.observe()
-    ref.check(env["classification"]=="NATIVE ARM64" and env["cpu_part"]==primary["platform"]["cpu_part"],"different CPU class")
+    print("Native trial environment",mode,env["classification"],env["implementer"],env["cpu_part"],flush=True)
+    ref.check(env["classification"]=="NATIVE ARM64","native provenance")
+    # False activations on the frozen PCM are a functional control. Performance
+    # comparisons under resource constraints still require the original CPU class.
+    if mode!="negative":
+        ref.check(env["cpu_part"]==primary["platform"]["cpu_part"],"different CPU class")
     lib=b.u.D/b.u.guest.SDK/"lib"
     model=Path((b.u.D/"model-dir").read_text())
     exe=b.u.D/"observed"
