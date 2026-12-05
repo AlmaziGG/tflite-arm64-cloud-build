@@ -62,7 +62,9 @@ def sources():
     require((info["head_sha"],info["head_branch"],info["conclusion"])==(sha,BRANCH,"success"),"offline run identity")
     job=next(j for j in json.loads(ref.api(f"runs/{run}/jobs"))["jobs"] if j["name"]=="offline_contracts")
     require(job["conclusion"]=="success","offline contract job")
-    log=ref.api(f"jobs/{job['id']}/logs").decode()
+    # gh refuses ANSI in job logs by default. Capture privately; publish only matched test names.
+    log=subprocess.check_output(["gh","api","--allow-escape-sequences",
+        f"repos/{REPO}/actions/jobs/{job['id']}/logs"],timeout=90).decode()
     passed=sorted(set(re.findall(r"--- PASS: (TestExtra[A-Za-z0-9/]+) ",log)))
     require(len(passed)==8 and "TestExtraStaleExitOverflow/overflow" in passed,"isolated contract counts")
     data["offline"]={"tests":passed,"run":run,"commit":sha,"job":job["id"],"network":"loopback only"}
