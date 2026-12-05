@@ -19,6 +19,7 @@ JOBS={
     **{k:(47515305455,"ea6102ff315ff47700c261618a511a7d76dac01b",f"supplement ({k})") for k in ("contracts","pressure")}
 }
 NAME="phase4-verified-evidence"
+OFFLINE=(47516025672,"69f51d3de14b9197f818f7592443b2b3e18e7332")
 ARCHIVES={
     "host":(15930591981,"f53261d4c918cbfada23bf2d026770fa1840a44291dbeb99eeb326279c2ca336"),
     "arm":(15930726070,"fa87e52862a8d6a62359caacdf685268bf5d068b9f4f00bbc2255f48a9a7c71b"),
@@ -56,6 +57,15 @@ def sources():
         doc=json.loads(ref.evidence.archive(raw,digest,{member})[member])
         require(role=="regression" or doc["commit"]==sha,"report commit")
         data[role]=doc
+    run,sha=OFFLINE
+    info=json.loads(ref.api(f"runs/{run}"))
+    require((info["head_sha"],info["head_branch"],info["conclusion"])==(sha,BRANCH,"success"),"offline run identity")
+    job=next(j for j in json.loads(ref.api(f"runs/{run}/jobs"))["jobs"] if j["name"]=="offline_contracts")
+    require(job["conclusion"]=="success","offline contract job")
+    log=ref.api(f"jobs/{job['id']}/logs").decode()
+    passed=sorted(set(re.findall(r"--- PASS: (TestExtra[A-Za-z0-9/]+) ",log)))
+    require(len(passed)==8 and "TestExtraStaleExitOverflow/overflow" in passed,"isolated contract counts")
+    data["offline"]={"tests":passed,"run":run,"commit":sha,"job":job["id"],"network":"loopback only"}
     return data,pins
 def validate_trial(d,n,samples=None):
     turns=d["turns"];m=d["requests"]
@@ -107,14 +117,19 @@ def docs(data,pins,dep,sha):
                       per_process_peaks=resources,pressure=p,cache=data["pressure"]["cache"])
     turns=a["soak"]["turns"]
     timing={key:summary([t[key]-t["WakeMS"] for t in turns]) for key in ("ASRMS","LLMMS","TTSMS","DrainMS","RearmMS")}
+    stage_intervals={
+        "recognition_final_to_first_answer":summary([t["Marks"]["llm_first_answer"]-t["Marks"]["asr_final"] for t in turns]),
+        "answer_complete_to_first_pcm":summary([t["Marks"]["tts_first_pcm"]-t["LLMMS"] for t in turns]),
+        "end_of_captured_audio_to_sink_start":summary([t["Marks"]["sink_start"]-int(t["End"]*1000/16000) for t in turns]),
+        "sink_start_to_drain":summary([t["DrainMS"]-t["Marks"]["sink_start"] for t in turns])}
     armplatform={k:a["platform"][k] for k in ("arch","classification","cpu_part","implementer","midr","kernel","distro","elf_self","elf_pid1","quota","affinity","glibc","mem_total_kib")}
     entries={"reuse-assessment":blob("reuse.json"),"api-contracts":blob("contracts.json"),
-        "tests":{"historic":old,"baseline_evidence_tests":9,"go":data["contracts"],"pressure_native":p,"abi_qemu":abi["ota"]},
+        "tests":{"historic":old,"baseline_evidence_tests":9,"go":data["contracts"],"offline":data["offline"],"pressure_native":p,"abi_qemu":abi["ota"]},
         "mock-e2e":{"host":{k:h[k] for k in ("initial","positive","negative")},"native":{k:a[k] for k in ("initial","positive","negative")},"soak":a["soak"]},
-        "native-arm":{"platform":armplatform,"stage_milliseconds_since_wake":timing,"samples":a["soak"]["samples"],"audio_seconds":600,"turns":len(turns)},
+        "native-arm":{"platform":armplatform,"stage_milliseconds_since_wake":timing,"stage_intervals_ms":stage_intervals,"samples":a["soak"]["samples"],"audio_seconds":600,"turns":len(turns)},
         "live-status":{"authorization":"NOT GRANTED","asr":"NOT TESTED","llm":"NOT TESTED","tts":"NOT TESTED","external_requests":0,"paid_attempts":0,"measured_provider_billing":None},
         "resource-budget":measurements,"deployment-manifest":{"files":files,"total_bytes":total,"two_copies_bytes":2*total,
-        "allocation_if_4k_blocks":sum(math.ceil(v[1]/4096)*4096 for v in files.values()),"additional_required":"licenses/notices; trusted CA, valid clock and free space unverified on MRC01","target_installation":"NOT PERFORMED"},
+        "allocation_if_4k_blocks":sum(math.ceil(v[1]/4096)*4096 for v in files.values()),"sdk_model_pins":dep["additional_pins"],"additional_required":"licenses/notices; trusted CA, valid clock and free space unverified on MRC01","target_installation":"NOT PERFORMED"},
         "origins":{"repository":REPO,"branch":BRANCH,"report_commit":sha,"baseline":lab.PIN,"jobs":pins}}
     files={k+".json":encoded(v) for k,v in entries.items()}
     from phase4_report import render
@@ -123,6 +138,11 @@ def docs(data,pins,dep,sha):
     return files
 def check_files(files,expected):
     require(set(files)==FILES|{"SHA256SUMS"},"unexpected archive member")
+    for name,body in files.items():
+        require(len(body)<500000,"oversized report")
+        content=body.decode("utf-8")
+        require(not re.search(r"(/home/runner/|/tmp/|[A-Za-z]:[\\/]Users[\\/]|github_pat_|gh[pousr]_[A-Za-z0-9]{20}|Bearer [A-Za-z0-9]|-----BEGIN (?:RSA |OPENSSH )?PRIVATE KEY|sk-[A-Za-z0-9]{16,})",content),"private material")
+        if name.endswith(".json"):json.loads(content)
     require(files["SHA256SUMS"]==ref.ref.p.sums({k:files[k] for k in FILES}),"inner checksum")
     require(all(files[k]==expected[k] for k in FILES),"report differs from independent reconstruction")
 def main():
@@ -132,6 +152,7 @@ def main():
     base=ref.checked_zip(lab.PIN,lab.prev.FILES)
     docs0=docs(d,p,json.loads(base["deployment-manifest.json"]),sha)
     expected={**docs0,"SHA256SUMS":ref.ref.p.sums(docs0)}
+    check_files(expected,docs0)
     if mode=="assemble":
         ref.save(Path("verified-p4"),expected)
     elif mode=="verify":
