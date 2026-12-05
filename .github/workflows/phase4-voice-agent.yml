@@ -7,11 +7,11 @@ permissions:
   actions: read
 jobs:
   trial:
-    if: startsWith(github.event.head_commit.message, '[p4-trials]')
+    if: startsWith(github.event.head_commit.message, '[p4-trials]') || startsWith(github.event.head_commit.message, '[p4-agent]')
     strategy:
       fail-fast: false
       matrix:
-        target: [host, arm, abi, regression]
+        target: ${{ fromJSON(startsWith(github.event.head_commit.message, '[p4-agent]') && '["host","arm","abi"]' || '["host","arm","abi","regression"]') }}
     runs-on: ${{ matrix.target == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:

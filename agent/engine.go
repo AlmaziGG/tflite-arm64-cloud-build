@@ -128,7 +128,8 @@ func run(parent context.Context, c settings, in io.Reader, svc services) (res re
 	scan := bufio.NewScanner(stdout)
 	watch := time.AfterFunc(15*time.Second, cancel)
 	if !scan.Scan() || scan.Text() != "READY 1 1.28.2" {
-		return res, invalid
+		watch.Stop()
+		return res, fault("detector_ready")
 	}
 	watch.Stop()
 	start := time.Now()
@@ -186,7 +187,6 @@ func run(parent context.Context, c settings, in io.Reader, svc services) (res re
 		o.turn.End = end
 		o.turn.InputSHA = fmt.Sprintf("%x", hash.Sum(nil))
 		guard = ring.end + 6400
-		o.turn.RearmMS = time.Since(start).Milliseconds() + 400
 		res.Turns = append(res.Turns, o.turn)
 		if o.turn.Status == "OK" {
 			hist = append(hist, msg{"user", o.q}, msg{"assistant", o.a})
@@ -217,6 +217,7 @@ func run(parent context.Context, c settings, in io.Reader, svc services) (res re
 		if guard > 0 && ring.end >= guard {
 			reset = true
 			guard = 0
+			res.Turns[len(res.Turns)-1].RearmMS = time.Since(start).Milliseconds()
 		}
 		var header [3]byte
 		if reset {
@@ -228,14 +229,14 @@ func run(parent context.Context, c settings, in io.Reader, svc services) (res re
 		_, e = w.Write(append(header[:], b...))
 		if e != nil || !scan.Scan() {
 			watch.Stop()
-			return res, invalid
+			return res, fault("detector_frame_io")
 		}
 		watch.Stop()
 		ring.add(b)
 		res.Samples = ring.end
 		var position, candidate int64
 		if n, e := fmt.Sscanf(scan.Text(), "FRAME %d %d", &position, &candidate); n != 2 || e != nil || position != ring.end || candidate < 0 || candidate > position {
-			return res, invalid
+			return res, fault("detector_frame_order")
 		}
 		if ch != nil {
 			select {
@@ -261,6 +262,9 @@ func run(parent context.Context, c settings, in io.Reader, svc services) (res re
 		}
 		if candidate == 0 || done != nil || guard != 0 || c.single && len(res.Turns) > 0 {
 			continue
+		}
+		if len(res.Turns) >= 256 {
+			return res, fault("session_limit")
 		}
 		first := max(int64(0), candidate-16000)
 		prefix, e := ring.from(first)

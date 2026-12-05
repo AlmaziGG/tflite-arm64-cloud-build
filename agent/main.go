@@ -166,8 +166,15 @@ func entry() error {
 	return nil
 }
 func main() {
-	if entry() != nil {
+	if err := entry(); err != nil {
+		if stage, ok := err.(fault); ok {
+			fmt.Fprintln(os.Stderr, "stage", stage)
+		}
 		fmt.Fprintln(os.Stderr, "agent stopped: configuration, input, detector or session error")
 		os.Exit(1)
 	}
 }
+
+type fault string
+
+func (f fault) Error() string { return string(f) }

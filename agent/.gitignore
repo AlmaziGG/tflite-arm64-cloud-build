@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+*.grant.json
+*.used
+*.wav
+skat-agent
+skat-agent.exe

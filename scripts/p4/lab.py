@@ -91,6 +91,12 @@ def main(target):
             assert b"FRAME 46400 44800\n" in res.stdout
             doc["ota"][ota]="PASS"
     else:
+        detector=[W/"skat-wake","initial","1","0","1","20","0","0"]
+        probe=subprocess.run(detector,input=b"\x00\x40\x01"+bytes(640),capture_output=True,
+                             cwd=Path((u.D/"model-dir").read_text()),env=dict(os.environ,LD_LIBRARY_PATH=str(lib)),timeout=30)
+        print("framing self-check",probe.returncode,probe.stdout[:90],flush=True)
+        if probe.returncode:print("startup diagnostic",probe.stderr[-240:],flush=True)
+        assert probe.returncode==0 and probe.stdout.splitlines()==[b"READY 1 1.28.2",b"FRAME 320 0"]
         doc["platform"]=platform_info.observe() if target=="arm" else {"arch":os.uname().machine}
         if target=="arm":assert doc["platform"]["classification"].startswith("NATIVE")
         pcm=(u.D/"p01.pcm").read_bytes();cycle=pcm+bytes(320000-len(pcm))
