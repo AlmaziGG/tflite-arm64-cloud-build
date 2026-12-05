@@ -56,6 +56,49 @@ jobs:
           path: phase4-${{ matrix.target }}.json
           retention-days: 30
           if-no-files-found: error
+  assemble_evidence:
+    if: startsWith(github.event.head_commit.message, '[p4-report]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/p4/evidence.py assemble
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: phase4-verified-evidence
+          path: verified-p4/
+          retention-days: 30
+          if-no-files-found: error
+  offline_contracts:
+    if: startsWith(github.event.head_commit.message, '[p4-offline]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - run: bash scripts/p4/offline-check.sh
+  verify_artifact:
+    needs: assemble_evidence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/p4/evidence.py verify
   supplement:
     if: startsWith(github.event.head_commit.message, '[p4-limits]')
     strategy:
